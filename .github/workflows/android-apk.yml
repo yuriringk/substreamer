@@ -56,9 +56,117 @@ jobs:
         env:
           CI: true
 
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          # Fail fast if the decoded keystore, alias, or passwords do not match.
+          keytool -certreq -keystore "$KEYSTORE_PATH" -storetype JKS \
+            -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -keypass "$ANDROID_KEY_PASSWORD" > /dev/null < /dev/null
+
+          # Expo prebuild regenerates android/ on every run, so signing properties
+          # and the Gradle signing config are written on the CI runner only.
+          cat >> android/gradle.properties <<EOF
+
+          # Release signing (CI runner only; values come from GitHub Actions secrets)
+          SUBSTREAMER_RELEASE_STORE_FILE=$KEYSTORE_PATH
+          SUBSTREAMER_RELEASE_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD
+          SUBSTREAMER_RELEASE_KEY_ALIAS=$ANDROID_KEY_ALIAS
+          SUBSTREAMER_RELEASE_KEY_PASSWORD=$ANDROID_KEY_PASSWORD
+          EOF
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/build.gradle")
+          text = path.read_text()
+
+          if "SUBSTREAMER_RELEASE_STORE_FILE" in text:
+              raise SystemExit("android/app/build.gradle already has release signing config")
+
+          debug_block = (
+              "    signingConfigs {\n"
+              "        debug {\n"
+              "            storeFile file('debug.keystore')\n"
+              "            storePassword 'android'\n"
+              "            keyAlias 'androiddebugkey'\n"
+              "            keyPassword 'android'\n"
+              "        }\n"
+              "    }\n"
+          )
+          release_signing = (
+              "        release {\n"
+              "            def releaseStoreFile = findProperty('SUBSTREAMER_RELEASE_STORE_FILE')\n"
+              "            if (releaseStoreFile) {\n"
+              "                storeFile file(releaseStoreFile)\n"
+              "                storePassword findProperty('SUBSTREAMER_RELEASE_STORE_PASSWORD')\n"
+              "                keyAlias findProperty('SUBSTREAMER_RELEASE_KEY_ALIAS')\n"
+              "                keyPassword findProperty('SUBSTREAMER_RELEASE_KEY_PASSWORD')\n"
+              "                storeType 'JKS'\n"
+              "            }\n"
+              "        }\n"
+          )
+          if debug_block not in text:
+              raise SystemExit("Could not find signingConfigs debug block in android/app/build.gradle")
+          patched = text.replace(
+              debug_block,
+              debug_block.replace(
+                  "        }\n    }\n",
+                  "        }\n" + release_signing + "    }\n",
+                  1,
+              ),
+              1,
+          )
+
+          build_types_index = patched.find("buildTypes {")
+          if build_types_index < 0:
+              raise SystemExit("Could not find buildTypes block in android/app/build.gradle")
+          release_index = patched.find("        release {", build_types_index)
+          if release_index < 0:
+              raise SystemExit("Could not find buildTypes.release block in android/app/build.gradle")
+          signing_line = "            signingConfig signingConfigs.debug\n"
+          debug_signing_index = patched.find(signing_line, release_index)
+          if debug_signing_index < 0:
+              raise SystemExit("Could not find release signingConfig line in android/app/build.gradle")
+          patched = (
+              patched[:debug_signing_index]
+              + "            signingConfig signingConfigs.release\n"
+              + patched[debug_signing_index + len(signing_line):]
+          )
+          if patched.count("signingConfig signingConfigs.release") != 1:
+              raise SystemExit("Unexpected signingConfig replacement count")
+          path.write_text(patched)
+          print("Patched android/app/build.gradle to sign release builds with the release keystore")
+          PY
+
       - name: Build release APK
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Prepare APK
         id: apk
