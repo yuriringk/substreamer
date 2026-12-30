@@ -109,6 +109,14 @@ describe('getDeviceLocale fallback', () => {
     const i18n = require('../i18n').default;
     expect(i18n.language).toBe('zh-Hans');
   });
+
+  it('resolves Korean (ko-KR) to ko', () => {
+    jest.doMock('expo-localization', () => ({
+      getLocales: () => [{ languageCode: 'ko', languageTag: 'ko-KR' }],
+    }));
+    const i18n = require('../i18n').default;
+    expect(i18n.language).toBe('ko');
+  });
 });
 
 describe('getInitialLocale with stored locale', () => {
@@ -160,6 +168,7 @@ describe('eager-loaded locale resources', () => {
     expect(i18n.hasResourceBundle('ru', 'translation')).toBe(true);
     expect(i18n.hasResourceBundle('zh-Hans', 'translation')).toBe(true);
     expect(i18n.hasResourceBundle('zh-Hant', 'translation')).toBe(true);
+    expect(i18n.hasResourceBundle('ko', 'translation')).toBe(true);
   });
 
   it('translates keys in non-English locale', () => {

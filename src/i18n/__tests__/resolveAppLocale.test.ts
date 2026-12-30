@@ -46,6 +46,7 @@ describe('resolveAppLocale', () => {
     expect(resolveAppLocale('de-AT')).toBe('de');
     expect(resolveAppLocale('ru-RU')).toBe('ru');
     expect(resolveAppLocale('ja-JP')).toBe('ja');
+    expect(resolveAppLocale('ko-KR')).toBe('ko');
   });
 
   it('returns the 2-letter code for bare language tags', () => {
