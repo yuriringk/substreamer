@@ -40,7 +40,22 @@ function compareVersions(a: string, b: string): number {
 }
 
 export function supports(capability: ServerCapability): boolean {
-	const { serverType, apiVersion } = serverInfoStore.getState();
+	const { serverType, apiVersion, extensions } = serverInfoStore.getState();
+
+	// OpenSubsonic extension advertisement takes precedence over `type`/API
+	// version gating for capabilities that are defined by an extension.
+	// v8.1.9-ko.2: `songLyrics` means the server implements getLyricsBySongId
+	// and returns structured (synced) lyrics. Unknown/self-hosted OpenSubsonic
+	// servers (e.g. telegram-music-pwa, which has type "telegram-music-pwa" and
+	// is not in KNOWN_SERVERS) advertise the extension but were treated as
+	// classic servers, so structuredLyrics was always false and the app only
+	// fetched flat classic getLyrics text.
+	if (
+		capability === 'structuredLyrics' &&
+		extensions?.some((ext) => String(ext?.name ?? '').toLowerCase() === 'songlyrics')
+	) {
+		return true;
+	}
 
 	// Known OpenSubsonic server — use explicit capability set
 	if (serverType != null) {

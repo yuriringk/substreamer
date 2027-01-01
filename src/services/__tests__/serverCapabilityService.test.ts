@@ -8,13 +8,14 @@ function setServerInfo(overrides: {
 	apiVersion?: string | null;
 	adminRole?: boolean | null;
 	shareRole?: boolean | null;
+	extensions?: { name: string; versions: number[] }[];
 }) {
 	serverInfoStore.getState().setServerInfo({
 		serverType: overrides.serverType ?? null,
 		serverVersion: null,
 		apiVersion: overrides.apiVersion ?? null,
 		openSubsonic: overrides.serverType != null,
-		extensions: [],
+		extensions: overrides.extensions ?? [],
 		lastFetchedAt: null,
 		adminRole: overrides.adminRole ?? null,
 		shareRole: overrides.shareRole ?? null,
@@ -240,6 +241,52 @@ describe('supports', () => {
 		it('returns false with no API version', () => {
 			setServerInfo({ serverType: 'funkwhale' });
 			expect(supports('shares')).toBe(false);
+		});
+	});
+
+	// v8.1.9-ko.2: OpenSubsonic `songLyrics` extension → structuredLyrics for any server type
+	describe('OpenSubsonic songLyrics extension', () => {
+		it('enables structuredLyrics for an unknown server type (telegram-music-pwa)', () => {
+			setServerInfo({
+				serverType: 'telegram-music-pwa',
+				apiVersion: '1.16.1',
+				extensions: [
+					{ name: 'formPost', versions: [1] },
+					{ name: 'songLyrics', versions: [1] },
+				],
+			});
+			expect(supports('structuredLyrics')).toBe(true);
+			// Unrelated capabilities are still gated by API version for unknown servers
+			expect(supports('albumArtistRating')).toBe(false);
+		});
+
+		it('matches the extension name case-insensitively', () => {
+			setServerInfo({
+				serverType: 'some-server',
+				extensions: [{ name: 'SongLyrics', versions: [1] }],
+			});
+			expect(supports('structuredLyrics')).toBe(true);
+		});
+
+		it('stays false when the server advertises other extensions only', () => {
+			setServerInfo({
+				serverType: 'telegram-music-pwa',
+				apiVersion: '1.16.1',
+				extensions: [{ name: 'formPost', versions: [1] }],
+			});
+			expect(supports('structuredLyrics')).toBe(false);
+		});
+
+		it('does not leak the extension into other capabilities', () => {
+			setServerInfo({
+				serverType: 'telegram-music-pwa',
+				extensions: [{ name: 'songLyrics', versions: [1] }],
+			});
+			expect(supports('shares')).toBe(false);
+			expect(supports('scan')).toBe(false);
+			expect(supports('fullScan')).toBe(false);
+			expect(supports('albumArtistRating')).toBe(false);
+			expect(supports('internetRadioCrud')).toBe(false);
 		});
 	});
 });

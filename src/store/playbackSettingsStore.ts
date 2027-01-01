@@ -234,6 +234,9 @@ export const playbackSettingsStore = create<PlaybackSettingsState>()(
       playbackRate: 1,
       pitchCorrection: 'none',
       downloadMaxBitRate: 320,
+      // v8.1.9-ko.2 검토: 기본 mp3/320k 유지. 서버(telegram-music-pwa v2.3.7+)가
+      // `format=mp3` 요청에 ffmpeg libmp3lame 으로 만든 진짜 MP3(`Content-Type: audio/mpeg`)를
+      // 돌려주므로 `.mp3` 확장자와 내용이 일치한다(예전 v2.2.8 서버는 Opus 를 보냈다).
       downloadFormat: 'mp3',
       showSkipIntervalButtons: true,
       showSleepTimerButton: true,
